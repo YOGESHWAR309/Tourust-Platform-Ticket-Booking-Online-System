@@ -11,6 +11,7 @@ import Home from './pages/Home.jsx';
 import Destinations from './pages/Destinations.jsx';
 import DestinationDetail from './pages/DestinationDetail.jsx';
 import Bookings from './pages/Bookings.jsx';
+import Payment from './pages/Payment.jsx';
 import Profile from './pages/Profile.jsx';
 import About from './pages/About.jsx';
 import Contact from './pages/Contact.jsx';
@@ -51,6 +52,7 @@ function App() {
               <Route path="/destinations" element={<Destinations />} />
               <Route path="/destination/:id" element={<DestinationDetail />} />
               <Route path="/bookings" element={<Bookings />} />
+              <Route path="/payment/:bookingId" element={<Payment />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/about" element={<About />} />
               <Route path="/contact" element={<Contact />} />

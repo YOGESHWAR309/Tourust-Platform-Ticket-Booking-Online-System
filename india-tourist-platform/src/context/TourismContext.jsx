@@ -6,6 +6,8 @@ export const TourismProvider = ({ children, destinations }) => {
   const [bookings, setBookings] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [user, setUser] = useState(null);
+  const [payments, setPayments] = useState([]);
+  const [currentPayment, setCurrentPayment] = useState(null);
 
   const addBooking = useCallback((booking) => {
     setBookings((prev) => [...prev, booking]);
@@ -18,6 +20,31 @@ export const TourismProvider = ({ children, destinations }) => {
   const addReview = useCallback((review) => {
     setReviews((prev) => [...prev, review]);
   }, []);
+
+  // Payment related functions
+  const addPayment = useCallback((payment) => {
+    setPayments((prev) => [...prev, payment]);
+  }, []);
+
+  const updatePayment = useCallback((paymentId, updatedPayment) => {
+    setPayments((prev) =>
+      prev.map((p) => (p.id === paymentId ? { ...p, ...updatedPayment } : p))
+    );
+  }, []);
+
+  const getPaymentsByUser = useCallback(
+    (userId) => {
+      return payments.filter((p) => p.userId === userId);
+    },
+    [payments]
+  );
+
+  const getPaymentStatus = useCallback(
+    (paymentId) => {
+      return payments.find((p) => p.id === paymentId);
+    },
+    [payments]
+  );
 
   const filterDestinations = useCallback(
     (category) => {
@@ -45,12 +72,19 @@ export const TourismProvider = ({ children, destinations }) => {
     bookings,
     reviews,
     user,
+    payments,
+    currentPayment,
     addBooking,
     removeBooking,
     addReview,
     setUser,
     filterDestinations,
     searchDestinations,
+    addPayment,
+    updatePayment,
+    setCurrentPayment,
+    getPaymentsByUser,
+    getPaymentStatus,
   };
 
   return <TourismContext.Provider value={value}>{children}</TourismContext.Provider>;

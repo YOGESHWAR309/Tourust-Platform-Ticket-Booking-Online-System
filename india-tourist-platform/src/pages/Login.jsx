@@ -135,6 +135,7 @@ const Login = () => {
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     placeholder="Enter your email"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>
@@ -149,6 +150,7 @@ const Login = () => {
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Enter your password"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>
@@ -178,6 +180,7 @@ const Login = () => {
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="Enter your name"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>
@@ -192,6 +195,7 @@ const Login = () => {
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     placeholder="Enter your email"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>
@@ -206,6 +210,7 @@ const Login = () => {
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="Enter your phone"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>
@@ -220,6 +225,7 @@ const Login = () => {
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     placeholder="Enter your password"
+                    required
                     className="flex-1 outline-none"
                   />
                 </div>

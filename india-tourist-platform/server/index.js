@@ -3,6 +3,8 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
+const Razorpay = require('razorpay');
+const crypto = require('crypto');
 const { destinations, categories } = require('./data/destinations');
 
 const app = express();
@@ -23,6 +25,14 @@ const dbConfig = {
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'india_tour',
 };
+
+// Initialize Razorpay
+const razorpay = new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_WPJjd06k8kxrPJ',
+  key_secret: process.env.RAZORPAY_KEY_SECRET || 'WTlxnXKJBrS7L3K8m9Q2P1V5',
+});
+
+console.log('Razorpay initialized:', !!razorpay);
 
 const pool = mysql.createPool({
   host: dbConfig.host,
@@ -87,6 +97,42 @@ const initDatabase = async () => {
         submittedAt DATETIME NOT NULL
       )
     `);
+
+    await poolConnection.query(`
+      CREATE TABLE IF NOT EXISTS payments (
+        id VARCHAR(50) PRIMARY KEY,
+        userId VARCHAR(50) NOT NULL,
+        bookingId VARCHAR(50) NOT NULL,
+        destinationName VARCHAR(255) NOT NULL,
+        amount DECIMAL(10, 2) NOT NULL,
+        paymentMethod VARCHAR(50) NOT NULL,
+        razorpayOrderId VARCHAR(100),
+        razorpayPaymentId VARCHAR(100),
+        razorpaySignature VARCHAR(100),
+        status VARCHAR(50) NOT NULL,
+        paymentDate DATETIME,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (userId) REFERENCES users(id),
+        FOREIGN KEY (bookingId) REFERENCES bookings(id)
+      )
+    `);
+
+    await poolConnection.query(`
+      CREATE TABLE IF NOT EXISTS transactions (
+        id VARCHAR(50) PRIMARY KEY,
+        paymentId VARCHAR(50) NOT NULL,
+        userId VARCHAR(50) NOT NULL,
+        transactionType VARCHAR(50) NOT NULL,
+        amount DECIMAL(10, 2) NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        description TEXT,
+        transactionDate DATETIME NOT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (paymentId) REFERENCES payments(id),
+        FOREIGN KEY (userId) REFERENCES users(id)
+      )
+    `);
+
     poolConnection.release();
 
     dbReady = true;
@@ -369,6 +415,200 @@ app.get('/api/contacts', async (req, res) => {
     res.json(contacts.sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)));
   }
 });
+
+// ==================== PAYMENT ENDPOINTS ====================
+
+// Create Razorpay Order
+app.post('/api/payments/create-order', async (req, res) => {
+  try {
+    const { amount, bookingId, destinationName, userId } = req.body;
+
+    if (!amount || !bookingId || !destinationName || !userId) {
+      return res.status(400).json({ message: 'Missing required fields' });
+    }
+
+    // Amount should be in paise
+    const amountInPaise = Math.round(amount * 100);
+
+    const options = {
+      amount: amountInPaise,
+      currency: 'INR',
+      receipt: `booking_${bookingId}`,
+      payment_capture: 1,
+    };
+
+    const order = await razorpay.orders.create(options);
+
+    if (dbReady) {
+      const paymentId = buildId('payment');
+      await pool.query(
+        `INSERT INTO payments (id, userId, bookingId, destinationName, amount, paymentMethod, razorpayOrderId, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [paymentId, userId, bookingId, destinationName, amount, 'pending', order.id, 'pending']
+      );
+    }
+
+    res.json({
+      orderId: order.id,
+      amount: amountInPaise,
+      currency: 'INR',
+      bookingId,
+      keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_WPJjd06k8kxrPJ',
+    });
+  } catch (error) {
+    console.error('Payment order creation error:', error);
+    res.status(500).json({ message: 'Failed to create payment order', error: error.message });
+  }
+});
+
+// Verify Payment
+app.post('/api/payments/verify', async (req, res) => {
+  try {
+    const { razorpayPaymentId, razorpayOrderId, razorpaySignature, bookingId, userId, amount, paymentMethod } = req.body;
+
+    if (!razorpayPaymentId || !razorpayOrderId || !razorpaySignature) {
+      return res.status(400).json({ message: 'Missing payment verification details' });
+    }
+
+    // Verify signature
+    const body = razorpayOrderId + '|' + razorpayPaymentId;
+    const expectedSignature = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || 'WTlxnXKJBrS7L3K8m9Q2P1V5')
+      .update(body)
+      .digest('hex');
+
+    if (expectedSignature !== razorpaySignature) {
+      return res.status(400).json({ message: 'Payment verification failed' });
+    }
+
+    // Payment verified successfully
+    if (dbReady) {
+      // Update payment in database
+      await pool.query(
+        `UPDATE payments SET razorpayPaymentId = ?, razorpaySignature = ?, status = ?, paymentDate = NOW(), paymentMethod = ?
+         WHERE razorpayOrderId = ?`,
+        [razorpayPaymentId, razorpaySignature, 'completed', paymentMethod, razorpayOrderId]
+      );
+
+      // Create transaction record
+      const transactionId = buildId('transaction');
+      await pool.query(
+        `INSERT INTO transactions (id, paymentId, userId, transactionType, amount, status, description, transactionDate)
+         SELECT ?, id, ?, 'payment', ?, 'completed', ?, NOW()
+         FROM payments WHERE razorpayOrderId = ?`,
+        [transactionId, userId, amount, `Payment for booking ${bookingId}`, razorpayOrderId]
+      );
+
+      // Update booking status
+      await pool.query(
+        `UPDATE bookings SET status = 'Paid' WHERE id = ?`,
+        [bookingId]
+      );
+    }
+
+    res.json({
+      message: 'Payment verified successfully',
+      paymentId: razorpayPaymentId,
+      bookingId,
+      status: 'completed',
+    });
+  } catch (error) {
+    console.error('Payment verification error:', error);
+    res.status(500).json({ message: 'Payment verification failed', error: error.message });
+  }
+});
+
+// Get Payments for User
+app.get('/api/payments/user/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({ message: 'userId is required' });
+    }
+
+    if (dbReady) {
+      const [payments] = await pool.query(
+        `SELECT * FROM payments WHERE userId = ? ORDER BY createdAt DESC`,
+        [userId]
+      );
+      return res.json(payments);
+    }
+
+    res.json([]);
+  } catch (error) {
+    console.error('Error fetching payments:', error);
+    res.status(500).json({ message: 'Failed to fetch payments' });
+  }
+});
+
+// Get Payment Status
+app.get('/api/payments/status/:orderId', async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (dbReady) {
+      const [payment] = await pool.query(
+        `SELECT * FROM payments WHERE razorpayOrderId = ?`,
+        [orderId]
+      );
+
+      if (payment.length > 0) {
+        return res.json(payment[0]);
+      }
+    }
+
+    res.status(404).json({ message: 'Payment not found' });
+  } catch (error) {
+    console.error('Error fetching payment status:', error);
+    res.status(500).json({ message: 'Failed to fetch payment status' });
+  }
+});
+
+// Get Transactions for User
+app.get('/api/transactions/user/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({ message: 'userId is required' });
+    }
+
+    if (dbReady) {
+      const [transactions] = await pool.query(
+        `SELECT * FROM transactions WHERE userId = ? ORDER BY transactionDate DESC`,
+        [userId]
+      );
+      return res.json(transactions);
+    }
+
+    res.json([]);
+  } catch (error) {
+    console.error('Error fetching transactions:', error);
+    res.status(500).json({ message: 'Failed to fetch transactions' });
+  }
+});
+
+// Get all payments (Admin)
+app.get('/api/admin/payments', async (req, res) => {
+  try {
+    if (dbReady) {
+      const [payments] = await pool.query(
+        `SELECT p.*, b.checkIn, b.checkOut, b.guests FROM payments p
+         LEFT JOIN bookings b ON p.bookingId = b.id
+         ORDER BY p.createdAt DESC`
+      );
+      return res.json(payments);
+    }
+
+    res.json([]);
+  } catch (error) {
+    console.error('Error fetching admin payments:', error);
+    res.status(500).json({ message: 'Failed to fetch payments' });
+  }
+});
+
+// ==================== END PAYMENT ENDPOINTS ====================
 
 const port = process.env.PORT || 5000;
 app.listen(port, () => {

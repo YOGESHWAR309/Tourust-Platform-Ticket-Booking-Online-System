@@ -162,6 +162,7 @@ const Contact = () => {
                   onChange={handleChange}
                   type="text"
                   placeholder="Your Name"
+                  required
                   className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
                     errors.name ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary'
                   }`}
@@ -179,6 +180,7 @@ const Contact = () => {
                   onChange={handleChange}
                   type="email"
                   placeholder="your@email.com"
+                  required
                   className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
                     errors.email ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary'
                   }`}
@@ -208,6 +210,7 @@ const Contact = () => {
                   onChange={handleChange}
                   type="text"
                   placeholder="Message Subject"
+                  required
                   className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
                     errors.subject ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary'
                   }`}
@@ -225,6 +228,7 @@ const Contact = () => {
                   onChange={handleChange}
                   rows={5}
                   placeholder="Your Message..."
+                  required
                   className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 resize-none ${
                     errors.message ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary'
                   }`}
